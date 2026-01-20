@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Space Shooter - Game Keren</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: linear-gradient(to bottom, #0a0e27 0%, #1a1a2e 50%, #16213e 100%);
+    }
+    canvas {
+      display: block;
+      background: radial-gradient(ellipse at center, #0f3460 0%, #0a0e27 100%);
+      image-rendering: crisp-edges;
+    }
+    .star {
+      position: absolute;
+      background: white;
+      border-radius: 50%;
+      animation: twinkle 2s infinite;
+    }
+    @keyframes twinkle {
+      0%, 100% { opacity: 0.3; }
+      50% { opacity: 1; }
+    }
+    .game-over {
+      animation: slideDown 0.5s ease-out;
+    }
+    @keyframes slideDown {
+      from { transform: translateY(-100px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+  </style>
+</head>
+<body class="flex items-center justify-center min-h-screen">
+  <!-- Stars Background -->
+  <div id="stars" class="absolute inset-0 pointer-events-none"></div>
+
+  <!-- Game UI -->
+  <div class="absolute top-0 left-0 right-0 z-10 flex justify-between items-start p-6">
+    <div class="bg-black/60 backdrop-blur-sm rounded-xl px-5 py-3 border border-cyan-500/30">
+      <p class="text-cyan-400 text-sm font-semibold">SCORE</p>
+      <p id="score" class="text-white text-3xl font-bold">0</p>
+    </div>
+    <div class="bg-black/60 backdrop-blur-sm rounded-xl px-5 py-3 border border-red-500/30">
+      <p class="text-red-400 text-sm font-semibold">LIVES</p>
+      <p id="lives" class="text-white text-3xl font-bold">3</p>
+    </div>
+  </div>
+
+  <!-- Game Canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Start Screen -->
+  <div id="startScreen" class="absolute inset-0 flex items-center justify-center bg-black/80 z-20">
+    <div class="text-center space-y-6 max-w-md px-6">
+      <h1 class="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-600 animate-pulse">
+        SPACE SHOOTER
+      </h1>
+      <p class="text-gray-300 text-lg">Hancurkan semua musuh dan raih skor tertinggi!</p>
+      <div class="bg-black/60 rounded-xl p-6 border border-cyan-500/30 space-y-3 text-left">
+        <p class="text-cyan-400 font-semibold">CARA BERMAIN:</p>
+        <ul class="text-gray-300 text-sm space-y-2">
+          <li>🎮 <span class="text-white font-semibold">A / D</span> atau <span class="text-white font-semibold">← / →</span> untuk bergerak</li>
+          <li>🚀 <span class="text-white font-semibold">SPACE</span> untuk menembak</li>
+          <li>💥 Hindari musuh dan peluru mereka!</li>
+        </ul>
+      </div>
+      <button id="startButton" class="bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white font-bold text-xl px-10 py-4 rounded-full shadow-lg shadow-cyan-500/50 transition transform hover:scale-105 active:scale-95">
+        MULAI BERMAIN
+      </button>
+    </div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="gameOverScreen" class="hidden absolute inset-0 flex items-center justify-center bg-black/90 z-20">
+    <div class="game-over text-center space-y-6 max-w-md px-6">
+      <h1 class="text-6xl font-black text-red-500 drop-shadow-lg">GAME OVER</h1>
+      <div class="bg-black/60 rounded-xl p-8 border border-red-500/30 space-y-4">
+        <p class="text-gray-300 text-lg">SKOR AKHIR</p>
+        <p id="finalScore" class="text-white text-5xl font-bold">0</p>
+        <p id="highScore" class="text-yellow-400 text-sm font-semibold">SKOR TERTINGGI: 0</p>
+      </div>
+      <button id="restartButton" class="bg-gradient-to-r from-red-500 to-pink-600 hover:from-red-600 hover:to-pink-700 text-white font-bold text-xl px-10 py-4 rounded-full shadow-lg shadow-red-500/50 transition transform hover:scale-105 active:scale-95">
+        MAIN LAGI
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const startScreen = document.getElementById('startScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const startButton = document.getElementById('startButton');
+    const restartButton = document.getElementById('restartButton');
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+    const finalScoreEl = document.getElementById('finalScore');
+    const highScoreEl = document.getElementById('highScore');
+
+    canvas.width = 800;
+    canvas.height = 600;
+
+    // Generate stars
+    const starsContainer = document.getElementById('stars');
+    for (let i = 0; i < 100; i++) {
+      const star = document.createElement('div');
+      star.className = 'star';
+      star.style.width = Math.random() * 3 + 'px';
+      star.style.height = star.style.width;
+      star.style.left = Math.random() * 100 + '%';
+      star.style.top = Math.random() * 100 + '%';
+      star.style.animationDelay = Math.random() * 2 + 's';
+      starsContainer.appendChild(star);
+    }
+
+    let gameRunning = false;
+    let score = 0;
+    let lives = 3;
+    let highScore = localStorage.getItem('highScore') || 0;
+
+    // Player
+    const player = {
+      x: canvas.width / 2 - 20,
+      y: canvas.height - 80,
+      width: 40,
+      height: 40,
+      speed: 6,
+      dx: 0
+    };
+
+    // Arrays
+    let bullets = [];
+    let enemies = [];
+    let enemyBullets = [];
+    let particles = [];
+
+    // Keys
+    const keys = {};
+
+    // Event Listeners
+    document.addEventListener('keydown', (e) => {
+      keys[e.key] = true;
+      if (e.key === ' ' && gameRunning) {
+        e.preventDefault();
+        shoot();
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      keys[e.key] = false;
+    });
+
+    startButton.addEventListener('click', startGame);
+    restartButton.addEventListener('click', startGame);
+
+    function startGame() {
+      startScreen.classList.add('hidden');
+      gameOverScreen.classList.add('hidden');
+      gameRunning = true;
+      score = 0;
+      lives = 3;
+      bullets = [];
+      enemies = [];
+      enemyBullets = [];
+      particles = [];
+      player.x = canvas.width / 2 - 20;
+      updateUI();
+      gameLoop();
+    }
+
+    function drawPlayer() {
+      // Ship body
+      ctx.fillStyle = '#00d9ff';
+      ctx.beginPath();
+      ctx.moveTo(player.x + player.width / 2, player.y);
+      ctx.lineTo(player.x, player.y + player.height);
+      ctx.lineTo(player.x + player.width, player.y + player.height);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cockpit
+      ctx.fillStyle = '#ff00ff';
+      ctx.beginPath();
+      ctx.arc(player.x + player.width / 2, player.y + 15, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Wings glow
+      ctx.strokeStyle = '#00ffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    function movePlayer() {
+      player.dx = 0;
+      if (keys['ArrowLeft'] || keys['a'] || keys['A']) player.dx = -player.speed;
+      if (keys['ArrowRight'] || keys['d'] || keys['D']) player.dx = player.speed;
+
+      player.x += player.dx;
+
+      if (player.x < 0) player.x = 0;
+      if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+    }
+
+    function shoot() {
+      bullets.push({
+        x: player.x + player.width / 2 - 2,
+        y: player.y,
+        width: 4,
+        height: 15,
+        speed: 8
+      });
+    }
+
+    function drawBullets() {
+      ctx.fillStyle = '#ffff00';
+      bullets.forEach((bullet, index) => {
+        bullet.y -= bullet.speed;
+        
+        // Gradient bullet
+        const gradient = ctx.createLinearGradient(bullet.x, bullet.y, bullet.x, bullet.y + bullet.height);
+        gradient.addColorStop(0, '#ffffff');
+        gradient.addColorStop(1, '#ffff00');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+
+        if (bullet.y < 0) bullets.splice(index, 1);
+      });
+    }
+
+    function spawnEnemy() {
+      if (Math.random() < 0.02) {
+        enemies.push({
+          x: Math.random() * (canvas.width - 40),
+          y: -40,
+          width: 40,
+          height: 40,
+          speed: 2 + Math.random() * 2,
+          health: 1
+        });
+      }
+    }
+
+    function drawEnemies() {
+      enemies.forEach((enemy, index) => {
+        enemy.y += enemy.speed;
+
+        // Enemy ship
+        ctx.fillStyle = '#ff3333';
+        ctx.beginPath();
+        ctx.moveTo(enemy.x + enemy.width / 2, enemy.y + enemy.height);
+        ctx.lineTo(enemy.x, enemy.y);
+        ctx.lineTo(enemy.x + enemy.width, enemy.y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Enemy glow
+        ctx.strokeStyle = '#ff6666';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Enemy shoot
+        if (Math.random() < 0.01) {
+          enemyBullets.push({
+            x: enemy.x + enemy.width / 2 - 2,
+            y: enemy.y + enemy.height,
+            width: 4,
+            height: 12,
+            speed: 5
+          });
+        }
+
+        if (enemy.y > canvas.height) enemies.splice(index, 1);
+      });
+    }
+
+    function drawEnemyBullets() {
+      ctx.fillStyle = '#ff0066';
+      enemyBullets.forEach((bullet, index) => {
+        bullet.y += bullet.speed;
+        ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+
+        if (bullet.y > canvas.height) enemyBullets.splice(index, 1);
+      });
+    }
+
+    function checkCollisions() {
+      // Bullet hits enemy
+      bullets.forEach((bullet, bIndex) => {
+        enemies.forEach((enemy, eIndex) => {
+          if (bullet.x < enemy.x + enemy.width &&
+              bullet.x + bullet.width > enemy.x &&
+              bullet.y < enemy.y + enemy.height &&
+              bullet.y + bullet.height > enemy.y) {
+            
+            bullets.splice(bIndex, 1);
+            enemies.splice(eIndex, 1);
+            score += 10;
+            updateUI();
+            createExplosion(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
+          }
+        });
+      });
+
+      // Enemy hits player
+      enemies.forEach((enemy, index) => {
+        if (player.x < enemy.x + enemy.width &&
+            player.x + player.width > enemy.x &&
+            player.y < enemy.y + enemy.height &&
+            player.y + player.height > enemy.y) {
+          
+          enemies.splice(index, 1);
+          lives--;
+          updateUI();
+          createExplosion(player.x + player.width / 2, player.y + player.height / 2);
+          
+          if (lives <= 0) gameOver();
+        }
+      });
+
+      // Enemy bullet hits player
+      enemyBullets.forEach((bullet, index) => {
+        if (player.x < bullet.x + bullet.width &&
+            player.x + player.width > bullet.x &&
+            player.y < bullet.y + bullet.height &&
+            player.y + player.height > bullet.y) {
+          
+          enemyBullets.splice(index, 1);
+          lives--;
+          updateUI();
+          createExplosion(player.x + player.width / 2, player.y + player.height / 2);
+          
+          if (lives <= 0) gameOver();
+        }
+      });
+    }
+
+    function createExplosion(x, y) {
+      for (let i = 0; i < 15; i++) {
+        particles.push({
+          x: x,
+          y: y,
+          dx: (Math.random() - 0.5) * 6,
+          dy: (Math.random() - 0.5) * 6,
+          radius: Math.random() * 3 + 2,
+          life: 30,
+          color: ['#ff6b6b', '#ffd93d', '#ff8c42', '#ffffff'][Math.floor(Math.random() * 4)]
+        });
+      }
+    }
+
+    function drawParticles() {
+      particles.forEach((particle, index) => {
+        particle.x += particle.dx;
+        particle.y += particle.dy;
+        particle.life--;
+        particle.radius *= 0.96;
+
+        ctx.fillStyle = particle.color;
+        ctx.globalAlpha = particle.life / 30;
+        ctx.beginPath();
+        ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        if (particle.life <= 0) particles.splice(index, 1);
+      });
+    }
+
+    function updateUI() {
+      scoreEl.textContent = score;
+      livesEl.textContent = lives;
+    }
+
+    function gameOver() {
+      gameRunning = false;
+      finalScoreEl.textContent = score;
+      
+      if (score > highScore) {
+        highScore = score;
+        localStorage.setItem('highScore', highScore);
+      }
+      
+      highScoreEl.textContent = 'SKOR TERTINGGI: ' + highScore;
+      gameOverScreen.classList.remove('hidden');
+    }
+
+    function gameLoop() {
+      if (!gameRunning) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      movePlayer();
+      drawPlayer();
+      drawBullets();
+      spawnEnemy();
+      drawEnemies();
+      drawEnemyBullets();
+      drawParticles();
+      checkCollisions();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Show high score on start
+    highScoreEl.textContent = 'SKOR TERTINGGI: ' + highScore;
+  </script>
+</body>
+</html>
